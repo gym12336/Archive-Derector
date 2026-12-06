@@ -51,14 +51,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target 
 
 `Test` 编译源码并执行集成测试。`Package` 还会在同级 `../release/` 生成 Windows 应用 ZIP。构建使用 JDK 自带工具，编译打开静态检查警告。
 
-README 链接插件和发行文件核对插件保留在原课程检查入口。可从发行目录执行 `.\ZipChecker.exe --classic`，使用 `examples/example-issues.zip` 和 `examples/example-fixed.zip` 验证插件。两个插件均可分别构建，只依赖 `src/api` 的公开接口。
+README 链接插件、发行文件核对插件和跨平台解压兼容插件保留在原课程检查入口。可从发行目录执行 `.\ZipChecker.exe --classic`，使用 `examples/example-issues.zip` 和 `examples/example-fixed.zip` 验证插件。三个插件均可分别构建，只依赖 `src/api` 的公开接口。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target ReadmePlugin
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target ReleasePlugin
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target PortabilityPlugin
 ```
 
-插件产物位于 `.build/plugins/`。应用发布包自带这两项检查。从窗口打开插件目录，将单独构建的 JAR 放进去后重启应用。移出对应 JAR 再运行可以验证停用结果。插件使用 `META-INF/services/cn.zipchecker.api.CheckRule` 登记自己的实现，约定输入为只读包内文件视图和可选的对照文件，输出为带状态、位置和建议的检查结果。插件执行异常会显示为未完成，本次其他结果仍然可用。
+插件产物位于 `.build/plugins/`。应用发布包自带这三项检查。从窗口打开插件目录，将单独构建的 JAR 放进去后重启应用。移出对应 JAR 再运行可以验证停用结果。插件使用 `META-INF/services/cn.zipchecker.api.CheckRule` 登记自己的实现，约定输入为只读包内文件视图和可选的对照文件，输出为带状态、位置和建议的检查结果。插件执行异常会显示为未完成，本次其他结果仍然可用。
+
+跨平台解压兼容插件（`portability`）只读取归档内的文件名，检查同一份 ZIP 在 Windows、macOS 和 Linux 上解压时可能出问题的命名：仅大小写不同的路径、Unicode 归一化后重名、Windows 保留设备名和非法字符、路径段结尾的点或空格、过长的路径或过深的层级、零宽与方向控制字符，以及 `__MACOSX`、`.DS_Store`、`._*` 等 macOS 元数据。出现严重冲突时该项判为有问题，只有提示性命名时判为警告。结果按包内路径排序，每类问题最多列出 100 条。归档会先去掉唯一的外层项目目录，所以路径长度和层级按去掉之后计算。
+
+已知限制：本期只检查文件名，不检查归档内的编码。GBK 等遗留编码的文件名在 macOS 上可能显示为乱码，待后续版本提供编码检测后再判定。
 
 材料清单检查、ZIP 读取和修复导出位于 `src/core`，两个检查入口位于 `src/desktop`。课程小组可用分支提交改动，由队友审查，并按任务书登记贡献和 AI 核验。
 

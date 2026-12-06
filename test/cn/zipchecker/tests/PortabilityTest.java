@@ -7,6 +7,7 @@ import cn.zipchecker.core.Inspection;
 import cn.zipchecker.core.InspectionEngine;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,13 +31,14 @@ public final class PortabilityTest {
             reservedName(plugins, work);
             unicodeCollision(plugins, work);
             warnings(plugins, work);
+            legacyEncoding(plugins, work);
             findingLimit(plugins, work);
             stableOrder(plugins, work);
         } finally {
             delete(work);
         }
         System.out.println("Portability checks passed: clean package, case and Unicode collisions, "
-            + "Windows reserved names, warnings, finding limit and stable order.");
+            + "Windows reserved names, warnings, legacy encoding, finding limit and stable order.");
     }
 
     private static void cleanPackage(Path plugins, Path work) throws IOException {
@@ -92,6 +94,18 @@ public final class PortabilityTest {
         require(paths(result).containsAll(entries.keySet()),
             "each risky name needs a finding: " + result);
         require(result.findings().size() == 3, "one finding per risky path: " + result);
+    }
+
+    private static void legacyEncoding(Path plugins, Path work) throws IOException {
+        Path zip = zip(work.resolve("legacy-encoding.zip"), Charset.forName("GBK"), Map.of(
+            "project/说明.txt", bytes("legacy")));
+        RuleResult result = portability(zip, plugins);
+        require(result.status() == RuleResult.Status.ISSUE,
+            "a legacy-encoded name must be an issue: " + result);
+        require(visible(result).contains("UTF-8") && visible(result).contains("macOS"),
+            "the encoding issue must name UTF-8 and macOS: " + result);
+        require(paths(result).equals(List.of("")),
+            "the encoding issue applies to the whole archive: " + result);
     }
 
     private static void findingLimit(Path plugins, Path work) throws IOException {
@@ -152,7 +166,11 @@ public final class PortabilityTest {
     }
 
     private static Path zip(Path path, Map<String, byte[]> entries) throws IOException {
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path), StandardCharsets.UTF_8)) {
+        return zip(path, StandardCharsets.UTF_8, entries);
+    }
+
+    private static Path zip(Path path, Charset charset, Map<String, byte[]> entries) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path), charset)) {
             for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
                 ZipEntry metadata = new ZipEntry(entry.getKey());
                 metadata.setTime(1_700_000_000_000L);

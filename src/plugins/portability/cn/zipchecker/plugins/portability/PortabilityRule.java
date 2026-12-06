@@ -38,9 +38,11 @@ public final class PortabilityRule implements CheckRule {
     private static final String TOO_DEEP = "PATH_TOO_DEEP";
     private static final String INVISIBLE_CHAR = "PATH_INVISIBLE_CHAR";
     private static final String MACOS_METADATA = "PATH_MACOS_METADATA";
+    private static final String LEGACY_NAME_ENCODING = "PATH_LEGACY_NAME_ENCODING";
     private static final List<String> RULE_ORDER = List.of(
-        CASE_COLLISION, UNICODE_COLLISION, WINDOWS_RESERVED, WINDOWS_ILLEGAL_CHAR,
-        TRAILING_DOT_OR_SPACE, TOO_LONG, TOO_DEEP, INVISIBLE_CHAR, MACOS_METADATA);
+        LEGACY_NAME_ENCODING, CASE_COLLISION, UNICODE_COLLISION, WINDOWS_RESERVED,
+        WINDOWS_ILLEGAL_CHAR, TRAILING_DOT_OR_SPACE, TOO_LONG, TOO_DEEP, INVISIBLE_CHAR,
+        MACOS_METADATA);
 
     private static final int MAX_FINDINGS_PER_RULE = 100;
     private static final int MAX_SEGMENT_BYTES = 200;
@@ -68,6 +70,7 @@ public final class PortabilityRule implements CheckRule {
     public RuleResult check(ArchiveView archive, Options options) {
         List<String> paths = archive.files().stream().sorted().toList();
         List<Issue> issues = new ArrayList<>();
+        issues.addAll(legacyNameEncoding(archive));
         issues.addAll(caseCollisions(paths));
         issues.addAll(unicodeCollisions(paths));
         issues.addAll(windowsDeviceNames(paths));
@@ -95,7 +98,7 @@ public final class PortabilityRule implements CheckRule {
         if (issues.isEmpty()) {
             return List.of(new Finding("未发现跨平台解压风险", "", 0,
                 "已按大小写、Unicode 归一化、Windows 保留名与字符、路径长度与层级、"
-                    + "不可见字符和 macOS 元数据检查文件名。",
+                    + "不可见字符、macOS 元数据和文件名编码检查文件名。",
                 ""));
         }
         List<Issue> ordered = new ArrayList<>(issues);
@@ -141,8 +144,22 @@ public final class PortabilityRule implements CheckRule {
             case TOO_DEEP -> "目录层级过深";
             case INVISIBLE_CHAR -> "不可见字符";
             case MACOS_METADATA -> "macOS 元数据文件";
+            case LEGACY_NAME_ENCODING -> "文件名编码不是 UTF-8";
             default -> ruleId;
         };
+    }
+
+    /** 文件名不是 UTF-8：macOS 会把 GBK 等遗留编码解压成乱码。 */
+    private static List<Issue> legacyNameEncoding(ArchiveView archive) {
+        if (!archive.legacyNameEncoding()) {
+            return List.of();
+        }
+        return List.of(new Issue(LEGACY_NAME_ENCODING, Severity.ISSUE, "",
+            "文件名不是 UTF-8 编码，macOS 解压后会显示乱码",
+            "打开归档时 UTF-8 解码失败，已按 GB18030 回退读取文件名。"
+                + "Windows 上通常正常，macOS 和部分 Linux 工具会显示乱码。",
+            "重新打包时把文件名保存为 UTF-8，压缩软件里通常可以设置文件名编码。",
+            null));
     }
 
     /** 同一路径仅大小写不同：macOS 默认不区分大小写，Windows 也不区分。 */

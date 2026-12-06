@@ -1,0 +1,42 @@
+package cn.zipchecker.core;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** A report and its proposed changes, tied to the inspected ZIP contents. */
+public record SubmissionReport(Path archive, String archiveSha256, String manifestSource,
+                               List<Check> checks, List<Issue> issues) {
+    public SubmissionReport {
+        archive = archive.toAbsolutePath().normalize();
+        Objects.requireNonNull(archiveSha256);
+        Objects.requireNonNull(manifestSource);
+        checks = List.copyOf(checks);
+        issues = List.copyOf(issues);
+    }
+
+    public enum Status { PASS, ISSUE, WARNING, INCOMPLETE }
+
+    public record Check(String title, Status status, String detail) { }
+
+    public record Issue(String title, String path, String detail, Repair repair, String supplementPath,
+                        String expectedSha256) {
+        public Issue {
+            Objects.requireNonNull(title);
+            Objects.requireNonNull(path);
+            Objects.requireNonNull(detail);
+            Objects.requireNonNull(supplementPath);
+            Objects.requireNonNull(expectedSha256);
+        }
+    }
+
+    /** Full paths in the ZIP, including the submission's root directory when present. */
+    public record Repair(Map<String, String> moves, Set<String> removals) {
+        public Repair {
+            moves = Map.copyOf(moves);
+            removals = Set.copyOf(removals);
+        }
+    }
+}

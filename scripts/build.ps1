@@ -68,6 +68,7 @@ try {
     Compile-Sources 'src/desktop' $desktop $coreClassPath
     Build-Plugin 'readme' $pluginDir
     Build-Plugin 'release' $pluginDir
+    Build-Plugin 'portability' $pluginDir
     $desktopClassPath = @($api, $core, $desktop) -join [IO.Path]::PathSeparator
     Compile-Sources 'test' $tests $desktopClassPath
     $faultClasses = Join-Path $work 'fault-classes'
@@ -76,6 +77,7 @@ try {
         '-C', $faultClasses, '.', '-C', (Join-Path $project 'test-plugin'), 'META-INF')
     $testClassPath = @($api, $core, $desktop, $tests) -join [IO.Path]::PathSeparator
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.IntegrationTest', $pluginDir, $fixtures)
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PortabilityTest', $pluginDir)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SubmissionWorkflowTest', $fixtures)
     Invoke-Jdk 'java' @('-Djava.awt.headless=true', '-cp', $testClassPath, 'cn.zipchecker.desktop.ReportViewTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.desktop.WindowsIntegrityTest')

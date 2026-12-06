@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Test', 'Package', 'ReadmePlugin', 'ReleasePlugin')]
+    [ValidateSet('Test', 'Package', 'ReadmePlugin', 'ReleasePlugin', 'PortabilityPlugin')]
     [string]$Target = 'Test',
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$Version = '0.2.2'
@@ -49,9 +49,13 @@ try {
     $api = Join-Path $work 'api-classes'
     Compile-Sources 'src/api' $api
 
-    if ($Target -in 'ReadmePlugin', 'ReleasePlugin') {
+    if ($Target -in 'ReadmePlugin', 'ReleasePlugin', 'PortabilityPlugin') {
         $pluginOutput = [IO.Directory]::CreateDirectory((Join-Path $build 'plugins')).FullName
-        $rule = if ($Target -eq 'ReadmePlugin') { 'readme' } else { 'release' }
+        $rule = @{
+            ReadmePlugin = 'readme'
+            ReleasePlugin = 'release'
+            PortabilityPlugin = 'portability'
+        }[$Target]
         Build-Plugin $rule $pluginOutput
         Write-Host "Plugin: $pluginOutput\$rule-check.jar"
         return

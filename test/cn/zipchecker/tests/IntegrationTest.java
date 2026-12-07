@@ -51,8 +51,8 @@ public final class IntegrationTest {
         require(problems.artifacts().equals(List.of(ARTIFACT)), "artifact picker needs the exact internal path");
 
         Inspection complete = inspect(fixed, plugins);
-        require(complete.results().size() == 4, "the complete release must run all four checks");
-        for (String id : List.of("structure", "readme", "release", "portability")) {
+        require(complete.results().size() == 5, "the complete release must run all five checks");
+        for (String id : List.of("structure", "readme", "release", "secret", "portability")) {
             status(complete, id, RuleResult.Status.PASS);
         }
 

@@ -1,5 +1,9 @@
 package cn.zipchecker.core;
 
+import cn.zipchecker.api.Finding;
+import cn.zipchecker.api.Options;
+import cn.zipchecker.api.RuleResult;
+
 import cn.zipchecker.core.SubmissionManifest.Material;
 import cn.zipchecker.core.SubmissionReport.Check;
 import cn.zipchecker.core.SubmissionReport.Issue;
@@ -32,6 +36,8 @@ public final class SubmissionInspector {
     private static final Set<String> TOOL_DIRECTORIES = Set.of(".idea", ".vscode", "__pycache__", "__macosx");
     private static final Set<String> METADATA_FILES = Set.of(".ds_store", "thumbs.db", "desktop.ini");
     private static final int INDIVIDUAL_EXTRAS = 20;
+    // 主界面（工作台）额外运行的插件；readme/release 仍只在 --classic 入口生效。
+    private static final Set<String> WORKBENCH_PLUGIN_IDS = Set.of("secret", "portability");
 
     private SubmissionInspector() {
     }
@@ -46,6 +52,10 @@ public final class SubmissionInspector {
     }
 
     public static SubmissionReport inspect(Path archive, ManifestInput input) throws IOException {
+        return inspect(archive, input, null);
+    }
+
+    public static SubmissionReport inspect(Path archive, ManifestInput input, Path pluginDir) throws IOException {
         Objects.requireNonNull(input);
         Path path = inputZip(archive);
         String digest = SubmissionZip.sha256(path);
@@ -77,10 +87,56 @@ public final class SubmissionInspector {
                         manifestText.embeddedEntry(), issues));
             }
         }
+        if (pluginDir != null && Files.isDirectory(pluginDir)) {
+            appendPluginResults(path, pluginDir, checks, issues);
+        }
         if (!digest.equals(SubmissionZip.sha256(path))) {
             throw new IOException("检查期间 ZIP 已发生变化，请重新检查当前文件。");
         }
         return new SubmissionReport(path, digest, manifestSource, checks, issues);
+    }
+
+    private static void appendPluginResults(Path archive, Path pluginDir, List<Check> checks, List<Issue> issues) {
+        try (ZipArchive view = ZipArchive.open(archive)) {
+            List<RuleResult> results = InspectionEngine.runPlugins(view, pluginDir, Options.defaults());
+            for (RuleResult result : results) {
+                if (!WORKBENCH_PLUGIN_IDS.contains(result.id())) {
+                    continue; // 其他插件（structure/readme/release）保留在原入口。
+                }
+                checks.add(pluginCheck(result));
+                for (Finding finding : result.findings()) {
+                    issues.add(pluginIssue(finding));
+                }
+            }
+        } catch (IOException unreadable) {
+            // ZIP 已在材料检查阶段验证可读，这里再次打开失败则跳过插件结果。
+        }
+    }
+
+    private static Check pluginCheck(RuleResult result) {
+        SubmissionReport.Status status = switch (result.status()) {
+            case PASS -> SubmissionReport.Status.PASS;
+            case ISSUE -> SubmissionReport.Status.ISSUE;
+            case WARNING -> SubmissionReport.Status.WARNING;
+            case INCOMPLETE -> SubmissionReport.Status.INCOMPLETE;
+        };
+        String detail = switch (result.status()) {
+            case PASS -> "未发现问题。";
+            case INCOMPLETE -> "检查未完成，请核对插件及所需文件。";
+            default -> "发现 " + result.findings().size() + " 个问题。";
+        };
+        return new Check(result.title(), status, detail);
+    }
+
+    private static Issue pluginIssue(Finding finding) {
+        StringBuilder detail = new StringBuilder(finding.detail());
+        if (!finding.suggestion().isBlank()) {
+            if (detail.length() > 0) {
+                detail.append(' ');
+            }
+            detail.append(finding.suggestion());
+        }
+        return new Issue(finding.message(), finding.path(), detail.toString(), null, "", "");
     }
 
     private static Path inputZip(Path archive) throws IOException {

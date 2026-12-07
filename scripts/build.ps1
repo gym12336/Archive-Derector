@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Test', 'Package', 'Run', 'ReadmePlugin', 'ReleasePlugin', 'PortabilityPlugin')]
+    [ValidateSet('Test', 'Package', 'Run', 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin', 'PortabilityPlugin')]
     [string]$Target = 'Test',
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$Version = '0.2.2',
@@ -51,11 +51,12 @@ try {
     $api = Join-Path $work 'api-classes'
     Compile-Sources 'src/api' $api
 
-    if ($Target -in 'ReadmePlugin', 'ReleasePlugin', 'PortabilityPlugin') {
+    if ($Target -in 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin', 'PortabilityPlugin') {
         $pluginOutput = [IO.Directory]::CreateDirectory((Join-Path $build 'plugins')).FullName
         $rule = @{
             ReadmePlugin = 'readme'
             ReleasePlugin = 'release'
+            SecretPlugin = 'secret'
             PortabilityPlugin = 'portability'
         }[$Target]
         Build-Plugin $rule $pluginOutput
@@ -74,6 +75,7 @@ try {
     Compile-Sources 'src/desktop' $desktop $coreClassPath
     Build-Plugin 'readme' $pluginDir
     Build-Plugin 'release' $pluginDir
+    Build-Plugin 'secret' $pluginDir
     Build-Plugin 'portability' $pluginDir
     $desktopClassPath = @($api, $core, $desktop) -join [IO.Path]::PathSeparator
     if ($Target -eq 'Run') {
@@ -97,7 +99,7 @@ try {
     $testClassPath = @($api, $core, $desktop, $tests) -join [IO.Path]::PathSeparator
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.IntegrationTest', $pluginDir, $fixtures)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PortabilityTest', $pluginDir)
-    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PluginChecksTest')
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SecretRuleTest', $pluginDir, $fixtures)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SubmissionWorkflowTest', $fixtures)
     Invoke-Jdk 'java' @('-Djava.awt.headless=true', '-cp', $testClassPath, 'cn.zipchecker.desktop.ReportViewTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.desktop.WindowsIntegrityTest')
@@ -124,10 +126,18 @@ try {
         }
 
         $destination = [IO.Directory]::CreateDirectory((Join-Path (Split-Path -Parent $project) 'release')).FullName
-        $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+        $architecture = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
         $artifact = "ZipChecker-$Version-windows-$architecture.zip"
         $stagedArchive = Join-Path $work $artifact
-        Compress-Archive -LiteralPath $app -DestinationPath $stagedArchive -CompressionLevel Optimal
+        for ($attempt = 1; $attempt -le 5; $attempt++) {
+            try {
+                Compress-Archive -LiteralPath $app -DestinationPath $stagedArchive -CompressionLevel Optimal -Force
+                break
+            } catch {
+                if ($attempt -eq 5) { throw }
+                Start-Sleep -Seconds 2
+            }
+        }
         $artifactPath = Join-Path $destination $artifact
         Copy-Item -LiteralPath $stagedArchive -Destination $artifactPath -Force
         Write-Host "Package: $artifactPath"

@@ -37,7 +37,7 @@ public final class SubmissionInspector {
     private static final Set<String> METADATA_FILES = Set.of(".ds_store", "thumbs.db", "desktop.ini");
     private static final int INDIVIDUAL_EXTRAS = 20;
     // 主界面（工作台）额外运行的插件；readme/release 仍只在 --classic 入口生效。
-    private static final Set<String> WORKBENCH_PLUGIN_IDS = Set.of("secret");
+    private static final Set<String> WORKBENCH_PLUGIN_IDS = Set.of("secret", "portability");
 
     private SubmissionInspector() {
     }
@@ -60,6 +60,8 @@ public final class SubmissionInspector {
         Path path = inputZip(archive);
         String digest = SubmissionZip.sha256(path);
         String manifestSource;
+        String prefix = "";
+        Set<String> entryNames = Set.of();
         List<Check> checks = new ArrayList<>();
         List<Issue> issues = new ArrayList<>();
         try (SubmissionZip zip = SubmissionZip.open(path)) {
@@ -70,12 +72,14 @@ public final class SubmissionInspector {
                     .anyMatch(material -> !material.sha256().isEmpty());
             Map<String, String> hashes = zip.verifyContents(needsHashes);
             Set<String> entries = zip.entries().keySet();
+            entryNames = Set.copyOf(entries);
             List<String> files = entries.stream().filter(entry -> !entry.endsWith("/")).sorted().toList();
             checks.add(new Check(ZIP_CHECK, Status.PASS,
                     "已读取 " + files.size() + " 个文件，并校验所有 ZIP 条目的内容。"));
 
             SubmissionLayout layout = SubmissionLayout.resolve(path, manifest, entries, files,
                     manifestText.embeddedEntry());
+            prefix = layout.prefix();
             checks.add(layout.check());
             if (layout.issue() != null) {
                 issues.add(layout.issue());
@@ -88,7 +92,7 @@ public final class SubmissionInspector {
             }
         }
         if (pluginDir != null && Files.isDirectory(pluginDir)) {
-            appendPluginResults(path, pluginDir, checks, issues);
+            appendPluginResults(path, pluginDir, prefix, entryNames, checks, issues);
         }
         if (!digest.equals(SubmissionZip.sha256(path))) {
             throw new IOException("检查期间 ZIP 已发生变化，请重新检查当前文件。");
@@ -96,7 +100,8 @@ public final class SubmissionInspector {
         return new SubmissionReport(path, digest, manifestSource, checks, issues);
     }
 
-    private static void appendPluginResults(Path archive, Path pluginDir, List<Check> checks, List<Issue> issues) {
+    private static void appendPluginResults(Path archive, Path pluginDir, String prefix,
+                                            Set<String> entries, List<Check> checks, List<Issue> issues) {
         try (ZipArchive view = ZipArchive.open(archive)) {
             List<RuleResult> results = InspectionEngine.runPlugins(view, pluginDir, Options.defaults());
             for (RuleResult result : results) {
@@ -104,8 +109,11 @@ public final class SubmissionInspector {
                     continue; // 其他插件（structure/readme/release）保留在原入口。
                 }
                 checks.add(pluginCheck(result));
+                if (result.status() == RuleResult.Status.PASS) {
+                    continue; // 通过项只出状态，不产生待办。
+                }
                 for (Finding finding : result.findings()) {
-                    issues.add(pluginIssue(finding));
+                    issues.add(pluginIssue(finding, prefix, entries, result.id()));
                 }
             }
         } catch (IOException unreadable) {
@@ -128,7 +136,13 @@ public final class SubmissionInspector {
         return new Check(result.title(), status, detail);
     }
 
-    private static Issue pluginIssue(Finding finding) {
+    private static Issue pluginIssue(Finding finding, String prefix, Set<String> entries, String source) {
+        String path = finding.path();
+        String fullPath = join(prefix, path);
+        boolean mapped = path.isEmpty() || entries.contains(fullPath);
+        if (!mapped) {
+            fullPath = path; // 插件的相对路径无法和 ZIP 条目对应时，退回原路径并且不提供修复。
+        }
         StringBuilder detail = new StringBuilder(finding.detail());
         if (!finding.suggestion().isBlank()) {
             if (detail.length() > 0) {
@@ -136,7 +150,29 @@ public final class SubmissionInspector {
             }
             detail.append(finding.suggestion());
         }
-        return new Issue(finding.message(), finding.path(), detail.toString(), null, "", "");
+        return new Issue(finding.message(), fullPath, detail.toString(),
+                pluginRepair(finding.fix(), fullPath, prefix, mapped, entries), "", "", source);
+    }
+
+    private static SubmissionReport.Repair pluginRepair(Finding.Fix fix, String fullPath, String prefix,
+                                                        boolean mapped, Set<String> entries) {
+        if (fix == null || fullPath.isEmpty()) {
+            return null;
+        }
+        if (fix.kind() == Finding.Fix.Kind.REMOVE) {
+            return entries.contains(fullPath)
+                    ? new SubmissionReport.Repair(Map.of(), Set.of(fullPath)) : null;
+        }
+        String target = mapped ? join(prefix, fix.targetPath()) : fix.targetPath();
+        if (target.equals(fullPath) || entries.contains(target)) {
+            return null;
+        }
+        return new SubmissionReport.Repair(Map.of(fullPath, target), Set.of());
+    }
+
+    private static String join(String prefix, String path) {
+        String base = prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
+        return base.isEmpty() ? path : base + "/" + path;
     }
 
     private static Path inputZip(Path archive) throws IOException {

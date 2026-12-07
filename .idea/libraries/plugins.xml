@@ -1,0 +1,11 @@
+<component name="libraryTable">
+  <library name="plugins">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.build/plugins/portability-check.jar!/" />
+      <root url="jar://$PROJECT_DIR$/.build/plugins/release-check.jar!/" />
+      <root url="jar://$PROJECT_DIR$/.build/plugins/readme-check.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

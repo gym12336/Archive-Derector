@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -58,6 +59,74 @@ public final class SubmissionRepair {
                 Plan plan = plan(source.entries(), repair, additions, supplement);
                 write(source, plan, stagedOutput, issue.expectedSha256());
                 verifyWrittenArchive(stagedOutput, plan.entries().size() + plan.localEntries().size());
+            }
+            if (!SubmissionZip.sha256(report.archive()).equalsIgnoreCase(report.archiveSha256())) {
+                throw changedSource();
+            }
+            try {
+                Files.move(stagedOutput, output);
+            } catch (FileAlreadyExistsException conflict) {
+                throw new IOException("保存位置已有同名文件，请换一个 ZIP 文件名。", conflict);
+            }
+            return output;
+        } finally {
+            removeTemporary(stagedOutput);
+            removeTemporary(snapshot);
+            removeTemporary(staging);
+        }
+    }
+
+    /**
+     * 一次应用报告里所有可自动处理的问题，生成一个新 ZIP。
+     */
+    public static Path exportAll(SubmissionReport report, Path destination) throws IOException {
+        return writeRepair(report, mergedRepair(report), destination);
+    }
+
+    /**
+     * 合并报告里插件给出的自动修改，返回一次性执行的修改计划。
+     * 材料核对产生的改动需要逐项确认，不在这里合并。
+     */
+    public static SubmissionReport.Repair mergedRepair(SubmissionReport report) throws IOException {
+        Map<String, String> moves = new LinkedHashMap<>();
+        Set<String> removals = new LinkedHashSet<>();
+        boolean fixable = false;
+        for (SubmissionReport.Issue issue : report.issues()) {
+            if (!issue.autoFixable()) {
+                continue;
+            }
+            SubmissionReport.Repair repair = issue.repair();
+            fixable = true;
+            removals.addAll(repair.removals());
+            for (Map.Entry<String, String> move : repair.moves().entrySet()) {
+                String previous = moves.putIfAbsent(move.getKey(), move.getValue());
+                if (previous != null && !previous.equals(move.getValue())) {
+                    throw new IOException("多个问题要改动同一个文件，请逐项预览后再修复。 " + move.getKey());
+                }
+            }
+        }
+        if (!fixable) {
+            throw new IOException("当前报告没有可自动处理的问题。");
+        }
+        // 同一个文件既被改名又被建议移除时保留改名：一键修复不主动删除可能还要的材料。
+        removals.removeAll(moves.keySet());
+        moves.entrySet().removeIf(move -> move.getKey().equals(move.getValue()));
+        return new SubmissionReport.Repair(moves, removals);
+    }
+
+    private static Path writeRepair(SubmissionReport report, SubmissionReport.Repair repair, Path destination)
+            throws IOException {
+        Path output = destination.toAbsolutePath().normalize();
+        validateOutput(output, report.archive());
+        Path staging = Files.createTempDirectory(output.getParent(), ".zipchecker-");
+        Path snapshot = staging.resolve("source.zip");
+        Path stagedOutput = staging.resolve("result.zip");
+        try {
+            snapshotSource(report, snapshot);
+            try (SubmissionZip source = SubmissionZip.open(snapshot)) {
+                Plan plan = plan(source.entries(), repair, Map.of(), "");
+                write(source, plan, stagedOutput, "");
+                verifyWrittenArchive(stagedOutput, plan.entries().size());
             }
             if (!SubmissionZip.sha256(report.archive()).equalsIgnoreCase(report.archiveSha256())) {
                 throw changedSource();

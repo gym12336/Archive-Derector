@@ -1,0 +1,9 @@
+<component name="libraryTable">
+  <library name="03_体检器演示">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/examples/03_体检器演示.zip!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

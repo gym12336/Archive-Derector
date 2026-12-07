@@ -25,14 +25,15 @@ final class ZipArchive implements ArchiveView, AutoCloseable {
     private final Map<String, ZipEntry> index;
     private final String wrapper;
     private final List<String> outsideWrapper;
+    private final boolean legacyNameEncoding;
 
     static ZipArchive open(Path path) throws IOException {
-        ZipFile zip = openZip(path);
+        Opened opened = openZip(path);
         try {
-            return new ZipArchive(zip);
+            return new ZipArchive(opened.zip(), opened.legacyNameEncoding());
         } catch (IOException | RuntimeException failure) {
             try {
-                zip.close();
+                opened.zip().close();
             } catch (IOException closeFailure) {
                 failure.addSuppressed(closeFailure);
             }
@@ -40,12 +41,12 @@ final class ZipArchive implements ArchiveView, AutoCloseable {
         }
     }
 
-    private static ZipFile openZip(Path path) throws IOException {
+    private static Opened openZip(Path path) throws IOException {
         try {
-            return new ZipFile(path.toFile(), StandardCharsets.UTF_8);
+            return new Opened(new ZipFile(path.toFile(), StandardCharsets.UTF_8), false);
         } catch (ZipException utf8Error) {
             try {
-                return new ZipFile(path.toFile(), Charset.forName("GB18030"));
+                return new Opened(new ZipFile(path.toFile(), Charset.forName("GB18030")), true);
             } catch (ZipException legacyError) {
                 utf8Error.addSuppressed(legacyError);
                 throw new IOException("无法打开 ZIP，请确认文件完整并重新打包。", utf8Error);
@@ -53,8 +54,9 @@ final class ZipArchive implements ArchiveView, AutoCloseable {
         }
     }
 
-    private ZipArchive(ZipFile zip) throws IOException {
+    private ZipArchive(ZipFile zip, boolean legacyNameEncoding) throws IOException {
         this.zip = zip;
+        this.legacyNameEncoding = legacyNameEncoding;
         Map<String, ZipEntry> entries = indexFiles(zip);
         wrapper = findWrapper(entries.keySet());
         if (wrapper.isEmpty()) {
@@ -152,6 +154,11 @@ final class ZipArchive implements ArchiveView, AutoCloseable {
     }
 
     @Override
+    public boolean legacyNameEncoding() {
+        return legacyNameEncoding;
+    }
+
+    @Override
     public InputStream open(String path) throws IOException {
         ZipEntry entry = index.get(path);
         if (entry == null) {
@@ -164,4 +171,6 @@ final class ZipArchive implements ArchiveView, AutoCloseable {
     public void close() throws IOException {
         zip.close();
     }
+
+    private record Opened(ZipFile zip, boolean legacyNameEncoding) { }
 }

@@ -22,6 +22,15 @@ public interface ArchiveView {
     }
 
     /**
+     * Returns true when the archive's file names were stored in a legacy charset
+     * (for example GB18030) instead of UTF-8. Rules can use this to warn about
+     * names that other operating systems will extract as mojibake.
+     */
+    default boolean legacyNameEncoding() {
+        return false;
+    }
+
+    /**
      * Opens a stream for a file in the archive. The caller closes the stream.
      */
     InputStream open(String path) throws IOException;

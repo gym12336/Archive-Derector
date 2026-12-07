@@ -1,8 +1,10 @@
 param(
-    [ValidateSet('Test', 'Package', 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin')]
+    [ValidateSet('Test', 'Package', 'Run', 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin', 'PortabilityPlugin')]
     [string]$Target = 'Test',
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '0.2.2'
+    [string]$Version = '0.2.2',
+    [string]$Zip = '',
+    [switch]$Classic
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,13 +51,14 @@ try {
     $api = Join-Path $work 'api-classes'
     Compile-Sources 'src/api' $api
 
-    if ($Target -in 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin') {
+    if ($Target -in 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin', 'PortabilityPlugin') {
         $pluginOutput = [IO.Directory]::CreateDirectory((Join-Path $build 'plugins')).FullName
-        $rule = switch ($Target) {
-            'ReadmePlugin' { 'readme' }
-            'ReleasePlugin' { 'release' }
-            'SecretPlugin' { 'secret' }
-        }
+        $rule = @{
+            ReadmePlugin = 'readme'
+            ReleasePlugin = 'release'
+            SecretPlugin = 'secret'
+            PortabilityPlugin = 'portability'
+        }[$Target]
         Build-Plugin $rule $pluginOutput
         Write-Host "Plugin: $pluginOutput\$rule-check.jar"
         return
@@ -72,20 +75,36 @@ try {
     Compile-Sources 'src/desktop' $desktop $coreClassPath
     Build-Plugin 'readme' $pluginDir
     Build-Plugin 'release' $pluginDir
-    $secretDir = [IO.Directory]::CreateDirectory((Join-Path $work 'secret-plugins')).FullName
-    Build-Plugin 'secret' $secretDir
+    Build-Plugin 'secret' $pluginDir
+    Build-Plugin 'portability' $pluginDir
     $desktopClassPath = @($api, $core, $desktop) -join [IO.Path]::PathSeparator
+    if ($Target -eq 'Run') {
+        # Start the window straight from the compiled sources; no packaging step.
+        $arguments = @("-Dzipchecker.plugins=$pluginDir", '-cp', $desktopClassPath,
+            'cn.zipchecker.desktop.Main')
+        if ($Classic) {
+            $arguments += '--classic'
+        }
+        if ($Zip) {
+            $arguments += $Zip
+        }
+        Invoke-Jdk 'java' $arguments
+        return
+    }
     Compile-Sources 'test' $tests $desktopClassPath
     $faultClasses = Join-Path $work 'fault-classes'
     Compile-Sources 'test-plugin' $faultClasses $api
     Invoke-Jdk 'jar' @('--create', '--file', (Join-Path $fixtures 'fault.jar'),
         '-C', $faultClasses, '.', '-C', (Join-Path $project 'test-plugin'), 'META-INF')
     $testClassPath = @($api, $core, $desktop, $tests) -join [IO.Path]::PathSeparator
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.FindingTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.IntegrationTest', $pluginDir, $fixtures)
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PortabilityTest', $pluginDir)
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.AutoFixTest', $pluginDir)
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SecretRuleTest', $pluginDir, $fixtures)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SubmissionWorkflowTest', $fixtures)
     Invoke-Jdk 'java' @('-Djava.awt.headless=true', '-cp', $testClassPath, 'cn.zipchecker.desktop.ReportViewTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.desktop.WindowsIntegrityTest')
-    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SecretRuleTest', $secretDir, $fixtures)
 
     if ($Target -eq 'Package') {
         $appJar = Join-Path $inputDir 'zip-checker.jar'
@@ -100,7 +119,6 @@ try {
         $app = Join-Path $imageDir 'ZipChecker'
         # Keep the optional rule JARs out of the native launcher's class path.
         Copy-Item -LiteralPath $pluginDir -Destination (Join-Path $app 'app') -Recurse
-        Copy-Item -LiteralPath (Join-Path $secretDir 'secret-check.jar') -Destination (Join-Path (Join-Path $app 'app') 'plugins')
         $examples = [IO.Directory]::CreateDirectory((Join-Path $app 'examples')).FullName
         foreach ($name in 'manifest-example.zip', 'manifest-example-fixed.zip', 'example-issues.zip', 'example-fixed.zip') {
             Copy-Item -LiteralPath (Join-Path $fixtures $name) -Destination $examples

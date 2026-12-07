@@ -97,6 +97,7 @@ try {
     Invoke-Jdk 'jar' @('--create', '--file', (Join-Path $fixtures 'fault.jar'),
         '-C', $faultClasses, '.', '-C', (Join-Path $project 'test-plugin'), 'META-INF')
     $testClassPath = @($api, $core, $desktop, $tests) -join [IO.Path]::PathSeparator
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.FindingTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.IntegrationTest', $pluginDir, $fixtures)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PortabilityTest', $pluginDir)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SecretRuleTest', $pluginDir, $fixtures)

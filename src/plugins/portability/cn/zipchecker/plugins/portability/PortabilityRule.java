@@ -3,6 +3,7 @@ package cn.zipchecker.plugins.portability;
 import cn.zipchecker.api.ArchiveView;
 import cn.zipchecker.api.CheckRule;
 import cn.zipchecker.api.Finding;
+import cn.zipchecker.api.Finding.Fix;
 import cn.zipchecker.api.Options;
 import cn.zipchecker.api.RuleResult;
 
@@ -22,8 +23,8 @@ import java.util.regex.Pattern;
  * <p>只读取归档中的文件名，不读取文件内容，也不改动归档。检查范围是同一份 ZIP 在 Windows、macOS
  * 和 Linux 上解压时可能出现的覆盖、失败或多余文件。
  *
- * <p>内部先构造结构化的 {@link Issue}，最后再映射成公开的 {@link Finding}。{@link FixHint} 为后续的
- * 自动修正建议预留，本期不输出给用户。
+ * <p>内部先构造结构化的 {@link Issue}，最后再映射成公开的 {@link Finding}。每条问题按把握程度附带
+ * {@link Fix}（改名或移除），供后续的自动修正流程使用。
  */
 public final class PortabilityRule implements CheckRule {
     private static final String ID = "portability";
@@ -129,8 +130,8 @@ public final class PortabilityRule implements CheckRule {
     }
 
     private static Finding render(Issue issue) {
-        // 本期只输出文字结论，FixHint 留给后续的自动修正建议，暂不映射到 Finding。
-        return new Finding(issue.message(), issue.path(), 0, issue.detail(), issue.suggestion());
+        return new Finding(issue.message(), issue.path(), 0, issue.detail(), issue.suggestion(),
+            issue.fix());
     }
 
     private static String ruleLabel(String ruleId) {
@@ -178,7 +179,7 @@ public final class PortabilityRule implements CheckRule {
                     "路径仅大小写不同，macOS 与 Windows 解压时会互相覆盖",
                     "同一路径下还有 " + String.join("、", others(group, path)) + "，两者只差大小写。",
                     "改用不同的小写文件名区分这两份文件，再重新打包。",
-                    new FixHint(FixKind.RENAME, path.toLowerCase(Locale.ROOT))));
+                    new Fix(Fix.Kind.RENAME, path.toLowerCase(Locale.ROOT))));
             }
         }
         return issues;
@@ -203,7 +204,7 @@ public final class PortabilityRule implements CheckRule {
                     "路径经 Unicode 归一化后重名，macOS 解压时会互相覆盖",
                     "与 " + String.join("、", others(group, path)) + " 归一化后是同一个名字（NFC/NFD 混用）。",
                     "统一改用 NFC 形式，并给文件起不同的名字，再重新打包。",
-                    new FixHint(FixKind.RENAME, Normalizer.normalize(path, Normalizer.Form.NFC))));
+                    new Fix(Fix.Kind.RENAME, Normalizer.normalize(path, Normalizer.Form.NFC))));
             }
         }
         return issues;
@@ -377,7 +378,7 @@ public final class PortabilityRule implements CheckRule {
                 "含有 macOS 解压产生的元数据文件，解压后可能出现多余文件",
                 "macOS 压缩时会写入 __MACOSX 目录、.DS_Store 和 ._ 开头的资源分叉文件。",
                 "移除这些文件或整个 __MACOSX 目录后重新打包。",
-                new FixHint(FixKind.REMOVE, "")));
+                new Fix(Fix.Kind.REMOVE, "")));
         }
         return issues;
     }
@@ -405,7 +406,7 @@ public final class PortabilityRule implements CheckRule {
         return dot < 0 ? trimmed : trimmed.substring(0, dot);
     }
 
-    private static FixHint trailingRenameHint(String path) {
+    private static Fix trailingRenameHint(String path) {
         List<String> parts = new ArrayList<>();
         for (String segment : segments(path)) {
             int end = segment.length();
@@ -418,7 +419,7 @@ public final class PortabilityRule implements CheckRule {
             }
             parts.add(trimmed);
         }
-        return new FixHint(FixKind.RENAME, String.join("/", parts));
+        return new Fix(Fix.Kind.RENAME, String.join("/", parts));
     }
 
     private static String abbreviate(String text) {
@@ -466,13 +467,6 @@ public final class PortabilityRule implements CheckRule {
         ISSUE, WARNING
     }
 
-    private enum FixKind {
-        RENAME, REMOVE
-    }
-
-    /** 为后续自动修正建议预留的目标操作，本期不渲染。 */
-    private record FixHint(FixKind kind, String targetPath) { }
-
     private record Issue(String ruleId, Severity severity, String path, String message,
-                         String detail, String suggestion, FixHint fixHint) { }
+                         String detail, String suggestion, Fix fix) { }
 }

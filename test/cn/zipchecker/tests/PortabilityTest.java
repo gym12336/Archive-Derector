@@ -1,6 +1,7 @@
 package cn.zipchecker.tests;
 
 import cn.zipchecker.api.Finding;
+import cn.zipchecker.api.Finding.Fix;
 import cn.zipchecker.api.Options;
 import cn.zipchecker.api.RuleResult;
 import cn.zipchecker.core.Inspection;
@@ -48,6 +49,8 @@ public final class PortabilityTest {
             "release/RELEASE.md", bytes("# 发布\n")));
         RuleResult result = portability(zip, plugins);
         require(result.status() == RuleResult.Status.PASS, "a clean package should pass: " + result);
+        require(result.findings().stream().allMatch(finding -> finding.fix() == null),
+            "a passing note must not offer a fix: " + result);
     }
 
     private static void caseCollision(Path plugins, Path work) throws IOException {
@@ -59,6 +62,10 @@ public final class PortabilityTest {
         require(paths(result).containsAll(List.of("README.md", "readme.md")),
             "both spellings must be reported: " + result);
         require(visible(result).contains("macOS"), "a case collision must name macOS: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals("README.md")
+                && finding.fix() != null && finding.fix().kind() == Fix.Kind.RENAME
+                && finding.fix().targetPath().equals("readme.md")),
+            "a case collision must carry a rename fix: " + result);
     }
 
     private static void reservedName(Path plugins, Path work) throws IOException {
@@ -81,6 +88,10 @@ public final class PortabilityTest {
         require(paths(result).containsAll(List.of(NFC_NAME, NFD_NAME)),
             "both Unicode spellings must be reported: " + result);
         require(visible(result).contains("macOS"), "a Unicode collision must name macOS: " + result);
+        require(result.findings().stream().allMatch(finding -> finding.fix() != null
+                && finding.fix().kind() == Fix.Kind.RENAME
+                && finding.fix().targetPath().equals(NFC_NAME)),
+            "Unicode twins must be renamed to the NFC form: " + result);
     }
 
     private static void warnings(Path plugins, Path work) throws IOException {
@@ -94,6 +105,13 @@ public final class PortabilityTest {
         require(paths(result).containsAll(entries.keySet()),
             "each risky name needs a finding: " + result);
         require(result.findings().size() == 3, "one finding per risky path: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals("__MACOSX/._遗留.txt")
+                && finding.fix() != null && finding.fix().kind() == Fix.Kind.REMOVE),
+            "macOS metadata must carry a remove fix: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals("终稿.")
+                && finding.fix() != null && finding.fix().kind() == Fix.Kind.RENAME
+                && finding.fix().targetPath().equals("终稿")),
+            "a trailing dot must be trimmed by renaming: " + result);
     }
 
     private static void legacyEncoding(Path plugins, Path work) throws IOException {

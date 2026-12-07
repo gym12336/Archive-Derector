@@ -70,6 +70,9 @@ public final class AutoFixTest {
                 .orElseThrow(() -> new AssertionError("Missing portability check: " + recheck.results()));
             require(portability.status() == RuleResult.Status.PASS,
                 "the fixed archive must pass the portability rule: " + portability);
+            SubmissionReport afterFix = SubmissionInspector.inspect(fixed, ManifestInput.embedded(""), plugins);
+            require(afterFix.issues().stream().noneMatch(issue -> issue.title().contains("未发现跨平台")),
+                "a passing note must not become an issue: " + afterFix.issues());
             System.out.println("Auto-fix assertions passed");
         } finally {
             delete(work);

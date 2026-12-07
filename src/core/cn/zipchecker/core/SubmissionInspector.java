@@ -109,6 +109,9 @@ public final class SubmissionInspector {
                     continue; // 其他插件（structure/readme/release）保留在原入口。
                 }
                 checks.add(pluginCheck(result));
+                if (result.status() == RuleResult.Status.PASS) {
+                    continue; // 通过项只出状态，不产生待办。
+                }
                 for (Finding finding : result.findings()) {
                     issues.add(pluginIssue(finding, prefix, entries, result.id()));
                 }

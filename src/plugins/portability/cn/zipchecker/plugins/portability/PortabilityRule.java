@@ -12,9 +12,12 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 /**
@@ -71,12 +74,13 @@ public final class PortabilityRule implements CheckRule {
     public RuleResult check(ArchiveView archive, Options options) {
         List<String> paths = archive.files().stream().sorted().toList();
         List<Issue> issues = new ArrayList<>();
+        Set<String> taken = new LinkedHashSet<>(paths);
         issues.addAll(legacyNameEncoding(archive));
-        issues.addAll(caseCollisions(paths));
-        issues.addAll(unicodeCollisions(paths));
+        issues.addAll(caseCollisions(paths, taken));
+        issues.addAll(unicodeCollisions(paths, taken));
         issues.addAll(windowsDeviceNames(paths));
         issues.addAll(windowsIllegalCharacters(paths));
-        issues.addAll(windowsTrailingCharacters(paths));
+        issues.addAll(windowsTrailingCharacters(paths, taken));
         issues.addAll(overlongPaths(paths));
         issues.addAll(deepPaths(paths));
         issues.addAll(invisibleCharacters(paths));
@@ -164,7 +168,7 @@ public final class PortabilityRule implements CheckRule {
     }
 
     /** 同一路径仅大小写不同：macOS 默认不区分大小写，Windows 也不区分。 */
-    private static List<Issue> caseCollisions(List<String> paths) {
+    private static List<Issue> caseCollisions(List<String> paths, Set<String> taken) {
         Map<String, List<String>> groups = new LinkedHashMap<>();
         for (String path : paths) {
             groups.computeIfAbsent(path.toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(path);
@@ -174,19 +178,22 @@ public final class PortabilityRule implements CheckRule {
             if (group.size() < 2) {
                 continue;
             }
+            String keeper = canonicalKeeper(group, path -> path.toLowerCase(Locale.ROOT));
             for (String path : group) {
+                Fix fix = path.equals(keeper) ? null
+                    : new Fix(Fix.Kind.RENAME, reserveTarget(path.toLowerCase(Locale.ROOT), taken));
                 issues.add(new Issue(CASE_COLLISION, Severity.ISSUE, path,
                     "路径仅大小写不同，macOS 与 Windows 解压时会互相覆盖",
                     "同一路径下还有 " + String.join("、", others(group, path)) + "，两者只差大小写。",
-                    "改用不同的小写文件名区分这两份文件，再重新打包。",
-                    new Fix(Fix.Kind.RENAME, path.toLowerCase(Locale.ROOT))));
+                    "保留一个文件，其余改成不重名的小写文件名后重新打包。",
+                    fix));
             }
         }
         return issues;
     }
 
     /** Unicode 归一化后重名：macOS 的 HFS+/APFS 会把 NFD 和 NFC 视为同一个名字。 */
-    private static List<Issue> unicodeCollisions(List<String> paths) {
+    private static List<Issue> unicodeCollisions(List<String> paths, Set<String> taken) {
         Map<String, List<String>> groups = new LinkedHashMap<>();
         for (String path : paths) {
             String normalized = Normalizer.normalize(path, Normalizer.Form.NFC);
@@ -199,12 +206,16 @@ public final class PortabilityRule implements CheckRule {
                 // 只差大小写的情况由 PATH_CASE_COLLISION 报告，避免重复。
                 continue;
             }
+            String keeper = canonicalKeeper(group, path -> Normalizer.normalize(path, Normalizer.Form.NFC));
             for (String path : group) {
+                Fix fix = path.equals(keeper) ? null
+                    : new Fix(Fix.Kind.RENAME,
+                        reserveTarget(Normalizer.normalize(path, Normalizer.Form.NFC), taken));
                 issues.add(new Issue(UNICODE_COLLISION, Severity.ISSUE, path,
                     "路径经 Unicode 归一化后重名，macOS 解压时会互相覆盖",
                     "与 " + String.join("、", others(group, path)) + " 归一化后是同一个名字（NFC/NFD 混用）。",
-                    "统一改用 NFC 形式，并给文件起不同的名字，再重新打包。",
-                    new Fix(Fix.Kind.RENAME, Normalizer.normalize(path, Normalizer.Form.NFC))));
+                    "保留一个文件，其余改成不重名的 NFC 文件名后重新打包。",
+                    fix));
             }
         }
         return issues;
@@ -263,7 +274,7 @@ public final class PortabilityRule implements CheckRule {
     }
 
     /** Windows 会忽略路径段结尾的点和空格，导致解压后改名或同名覆盖。 */
-    private static List<Issue> windowsTrailingCharacters(List<String> paths) {
+    private static List<Issue> windowsTrailingCharacters(List<String> paths, Set<String> taken) {
         List<Issue> issues = new ArrayList<>();
         for (String path : paths) {
             String offending = "";
@@ -284,7 +295,7 @@ public final class PortabilityRule implements CheckRule {
                 "路径段「" + abbreviate(offending) + "」以「" + (found == ' ' ? "空格" : ".")
                     + "」结尾，Windows 会忽略这个结尾字符。",
                 "删除路径段末尾的点和空格后重新打包。",
-                trailingRenameHint(path)));
+                trailingRename(path, taken)));
         }
         return issues;
     }
@@ -406,7 +417,7 @@ public final class PortabilityRule implements CheckRule {
         return dot < 0 ? trimmed : trimmed.substring(0, dot);
     }
 
-    private static Fix trailingRenameHint(String path) {
+    private static Fix trailingRename(String path, Set<String> taken) {
         List<String> parts = new ArrayList<>();
         for (String segment : segments(path)) {
             int end = segment.length();
@@ -419,7 +430,36 @@ public final class PortabilityRule implements CheckRule {
             }
             parts.add(trimmed);
         }
-        return new Fix(Fix.Kind.RENAME, String.join("/", parts));
+        return new Fix(Fix.Kind.RENAME, reserveTarget(String.join("/", parts), taken));
+    }
+
+    /** 组里已经规范的那个路径保持不动；都规范（或都不规范）时保留排序后的第一个。 */
+    private static String canonicalKeeper(List<String> group, UnaryOperator<String> canonical) {
+        for (String path : group) {
+            if (path.equals(canonical.apply(path))) {
+                return path;
+            }
+        }
+        return group.get(0);
+    }
+
+    /** 选一个不重复的目标名：先试原名，被占用时在扩展名前追加 (2)、(3)… */
+    private static String reserveTarget(String base, Set<String> taken) {
+        if (taken.add(base)) {
+            return base;
+        }
+        int slash = base.lastIndexOf('/');
+        String directory = slash < 0 ? "" : base.substring(0, slash + 1);
+        String name = slash < 0 ? base : base.substring(slash + 1);
+        int dot = name.lastIndexOf('.');
+        String stem = dot <= 0 ? name : name.substring(0, dot);
+        String extension = dot <= 0 ? "" : name.substring(dot);
+        for (int index = 2; ; index++) {
+            String candidate = directory + stem + " (" + index + ")" + extension;
+            if (taken.add(candidate)) {
+                return candidate;
+            }
+        }
     }
 
     private static String abbreviate(String text) {

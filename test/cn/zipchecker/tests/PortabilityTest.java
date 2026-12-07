@@ -22,6 +22,7 @@ import java.util.zip.ZipOutputStream;
 public final class PortabilityTest {
     private static final String NFC_NAME = "caf\u00e9.txt";
     private static final String NFD_NAME = "cafe\u0301.txt";
+    private static final String NFC_TWIN = "caf\u00e9 (2).txt";
 
     public static void main(String[] args) throws Exception {
         Path plugins = Path.of(args[0]);
@@ -62,10 +63,13 @@ public final class PortabilityTest {
         require(paths(result).containsAll(List.of("README.md", "readme.md")),
             "both spellings must be reported: " + result);
         require(visible(result).contains("macOS"), "a case collision must name macOS: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals("readme.md")
+                && finding.fix() == null),
+            "the canonical lowercase name must stay unchanged: " + result);
         require(result.findings().stream().anyMatch(finding -> finding.path().equals("README.md")
                 && finding.fix() != null && finding.fix().kind() == Fix.Kind.RENAME
-                && finding.fix().targetPath().equals("readme.md")),
-            "a case collision must carry a rename fix: " + result);
+                && finding.fix().targetPath().equals("readme (2).md")),
+            "a case collision must carry a unique rename fix: " + result);
     }
 
     private static void reservedName(Path plugins, Path work) throws IOException {
@@ -88,10 +92,13 @@ public final class PortabilityTest {
         require(paths(result).containsAll(List.of(NFC_NAME, NFD_NAME)),
             "both Unicode spellings must be reported: " + result);
         require(visible(result).contains("macOS"), "a Unicode collision must name macOS: " + result);
-        require(result.findings().stream().allMatch(finding -> finding.fix() != null
-                && finding.fix().kind() == Fix.Kind.RENAME
-                && finding.fix().targetPath().equals(NFC_NAME)),
-            "Unicode twins must be renamed to the NFC form: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals(NFC_NAME)
+                && finding.fix() == null),
+            "the NFC spelling must stay unchanged: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals(NFD_NAME)
+                && finding.fix() != null && finding.fix().kind() == Fix.Kind.RENAME
+                && finding.fix().targetPath().equals(NFC_TWIN)),
+            "the NFD twin must be renamed uniquely: " + result);
     }
 
     private static void warnings(Path plugins, Path work) throws IOException {

@@ -103,9 +103,11 @@ final class SubmissionWorkbench extends JFrame {
     private ManifestInput inspectedInput;
     private SubmissionReport current;
     private boolean busy;
+    private final Path pluginDir;
 
-    SubmissionWorkbench() {
+    SubmissionWorkbench(Path pluginDir) {
         super("提交包体检器");
+        this.pluginDir = pluginDir;
         BufferedImage windowMark = createWindowMark();
         setIconImage(windowMark);
         launcher.setIconImage(windowMark);
@@ -572,7 +574,7 @@ final class SubmissionWorkbench extends JFrame {
         current = null;
         inspectedInput = null;
         results.reset("正在检查压缩包和材料清单…");
-        run("正在检查…", () -> SubmissionInspector.inspect(selected, input), report -> {
+        run("正在检查…", () -> SubmissionInspector.inspect(selected, input, pluginDir), report -> {
             current = report;
             inspectedInput = input;
             results.show(report);

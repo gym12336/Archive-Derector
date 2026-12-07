@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Test', 'Package', 'ReadmePlugin', 'ReleasePlugin')]
+    [ValidateSet('Test', 'Package', 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin')]
     [string]$Target = 'Test',
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$Version = '0.2.2'
@@ -49,9 +49,13 @@ try {
     $api = Join-Path $work 'api-classes'
     Compile-Sources 'src/api' $api
 
-    if ($Target -in 'ReadmePlugin', 'ReleasePlugin') {
+    if ($Target -in 'ReadmePlugin', 'ReleasePlugin', 'SecretPlugin') {
         $pluginOutput = [IO.Directory]::CreateDirectory((Join-Path $build 'plugins')).FullName
-        $rule = if ($Target -eq 'ReadmePlugin') { 'readme' } else { 'release' }
+        $rule = switch ($Target) {
+            'ReadmePlugin' { 'readme' }
+            'ReleasePlugin' { 'release' }
+            'SecretPlugin' { 'secret' }
+        }
         Build-Plugin $rule $pluginOutput
         Write-Host "Plugin: $pluginOutput\$rule-check.jar"
         return
@@ -68,6 +72,8 @@ try {
     Compile-Sources 'src/desktop' $desktop $coreClassPath
     Build-Plugin 'readme' $pluginDir
     Build-Plugin 'release' $pluginDir
+    $secretDir = [IO.Directory]::CreateDirectory((Join-Path $work 'secret-plugins')).FullName
+    Build-Plugin 'secret' $secretDir
     $desktopClassPath = @($api, $core, $desktop) -join [IO.Path]::PathSeparator
     Compile-Sources 'test' $tests $desktopClassPath
     $faultClasses = Join-Path $work 'fault-classes'
@@ -79,6 +85,7 @@ try {
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SubmissionWorkflowTest', $fixtures)
     Invoke-Jdk 'java' @('-Djava.awt.headless=true', '-cp', $testClassPath, 'cn.zipchecker.desktop.ReportViewTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.desktop.WindowsIntegrityTest')
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SecretRuleTest', $secretDir, $fixtures)
 
     if ($Target -eq 'Package') {
         $appJar = Join-Path $inputDir 'zip-checker.jar'
@@ -93,6 +100,7 @@ try {
         $app = Join-Path $imageDir 'ZipChecker'
         # Keep the optional rule JARs out of the native launcher's class path.
         Copy-Item -LiteralPath $pluginDir -Destination (Join-Path $app 'app') -Recurse
+        Copy-Item -LiteralPath (Join-Path $secretDir 'secret-check.jar') -Destination (Join-Path (Join-Path $app 'app') 'plugins')
         $examples = [IO.Directory]::CreateDirectory((Join-Path $app 'examples')).FullName
         foreach ($name in 'manifest-example.zip', 'manifest-example-fixed.zip', 'example-issues.zip', 'example-fixed.zip') {
             Copy-Item -LiteralPath (Join-Path $fixtures $name) -Destination $examples
@@ -102,10 +110,18 @@ try {
         }
 
         $destination = [IO.Directory]::CreateDirectory((Join-Path (Split-Path -Parent $project) 'release')).FullName
-        $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+        $architecture = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
         $artifact = "ZipChecker-$Version-windows-$architecture.zip"
         $stagedArchive = Join-Path $work $artifact
-        Compress-Archive -LiteralPath $app -DestinationPath $stagedArchive -CompressionLevel Optimal
+        for ($attempt = 1; $attempt -le 5; $attempt++) {
+            try {
+                Compress-Archive -LiteralPath $app -DestinationPath $stagedArchive -CompressionLevel Optimal -Force
+                break
+            } catch {
+                if ($attempt -eq 5) { throw }
+                Start-Sleep -Seconds 2
+            }
+        }
         $artifactPath = Join-Path $destination $artifact
         Copy-Item -LiteralPath $stagedArchive -Destination $artifactPath -Force
         Write-Host "Package: $artifactPath"

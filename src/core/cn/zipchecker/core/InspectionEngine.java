@@ -51,6 +51,12 @@ public final class InspectionEngine {
         return inspection;
     }
 
+    public static List<RuleResult> runPlugins(ArchiveView archive, Path pluginDir, Options options) {
+        List<RuleResult> results = new ArrayList<>();
+        runPlugins(results, archive, pluginDir, options);
+        return results;
+    }
+
     private static void runPlugins(List<RuleResult> results, ArchiveView archive, Path pluginDir,
                                    Options options) {
         if (pluginDir == null || Files.notExists(pluginDir)) {

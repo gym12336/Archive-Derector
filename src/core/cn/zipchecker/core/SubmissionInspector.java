@@ -36,8 +36,6 @@ public final class SubmissionInspector {
     private static final Set<String> TOOL_DIRECTORIES = Set.of(".idea", ".vscode", "__pycache__", "__macosx");
     private static final Set<String> METADATA_FILES = Set.of(".ds_store", "thumbs.db", "desktop.ini");
     private static final int INDIVIDUAL_EXTRAS = 20;
-    // 主界面（工作台）额外运行的插件；readme/release 仍只在 --classic 入口生效。
-    private static final Set<String> WORKBENCH_PLUGIN_IDS = Set.of("secret", "portability");
 
     private SubmissionInspector() {
     }
@@ -105,9 +103,6 @@ public final class SubmissionInspector {
         try (ZipArchive view = ZipArchive.open(archive)) {
             List<RuleResult> results = InspectionEngine.runPlugins(view, pluginDir, Options.defaults());
             for (RuleResult result : results) {
-                if (!WORKBENCH_PLUGIN_IDS.contains(result.id())) {
-                    continue; // 其他插件（structure/readme/release）保留在原入口。
-                }
                 checks.add(pluginCheck(result));
                 if (result.status() == RuleResult.Status.PASS) {
                     continue; // 通过项只出状态，不产生待办。

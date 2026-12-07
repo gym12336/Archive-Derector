@@ -51,7 +51,7 @@ final class SubmissionResults extends JPanel {
     private final Consumer<Issue> supplyFile;
     private final Runnable repairAll;
     private final JButton fixAll = WorkbenchStyle.button("一键修复", ButtonKind.PRIMARY, this::repairAllSelected);
-    private final JPanel checks = new JPanel(new GridLayout(1, 0, 8, 0));
+    private final JPanel checks = new JPanel(new GridLayout(0, 4, 8, 8));
     private final CardLayout cards = new CardLayout();
     private final JPanel content = new JPanel(cards);
     private final StateIllustration illustration = new StateIllustration();

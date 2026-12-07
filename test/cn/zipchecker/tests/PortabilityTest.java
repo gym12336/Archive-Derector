@@ -32,6 +32,7 @@ public final class PortabilityTest {
             caseCollision(plugins, work);
             reservedName(plugins, work);
             unicodeCollision(plugins, work);
+            fileDirectoryConflict(plugins, work);
             warnings(plugins, work);
             legacyEncoding(plugins, work);
             findingLimit(plugins, work);
@@ -75,12 +76,28 @@ public final class PortabilityTest {
     private static void reservedName(Path plugins, Path work) throws IOException {
         Path zip = zip(work.resolve("reserved.zip"), Map.of(
             "CON.txt", bytes("upper"),
-            "docs/aux.md", bytes("lower")));
+            "docs/aux.md", bytes("lower"),
+            "CONIN$.txt", bytes("console"),
+            "docs/COM1.log", bytes("device")));
         RuleResult result = portability(zip, plugins);
         require(result.status() == RuleResult.Status.ISSUE, "reserved device names must be an issue: " + result);
-        require(paths(result).containsAll(List.of("CON.txt", "docs/aux.md")),
+        require(paths(result).containsAll(List.of("CON.txt", "docs/aux.md", "CONIN$.txt", "docs/COM1.log")),
             "every segment needs the reserved-name check: " + result);
         require(visible(result).contains("Windows"), "a reserved name must name Windows: " + result);
+    }
+
+    private static void fileDirectoryConflict(Path plugins, Path work) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("project/docs/log", bytes("file"));
+        entries.put("project/docs/log/记录.txt", bytes("nested"));
+        Path zip = zip(work.resolve("file-directory.zip"), entries);
+        RuleResult result = portability(zip, plugins);
+        require(result.status() == RuleResult.Status.ISSUE,
+            "a file used as a directory must be an issue: " + result);
+        require(result.findings().stream().anyMatch(finding -> finding.path().equals("project/docs/log")
+                && finding.fix() != null && finding.fix().kind() == Fix.Kind.RENAME
+                && finding.fix().targetPath().equals("project/docs/log (2)")),
+            "the conflicting file must carry a unique rename fix: " + result);
     }
 
     private static void unicodeCollision(Path plugins, Path work) throws IOException {

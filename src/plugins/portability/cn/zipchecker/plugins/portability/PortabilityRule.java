@@ -35,6 +35,7 @@ public final class PortabilityRule implements CheckRule {
 
     private static final String CASE_COLLISION = "PATH_CASE_COLLISION";
     private static final String UNICODE_COLLISION = "PATH_UNICODE_COLLISION";
+    private static final String FILE_DIRECTORY_CONFLICT = "PATH_FILE_DIRECTORY_CONFLICT";
     private static final String WINDOWS_RESERVED = "PATH_WINDOWS_RESERVED";
     private static final String WINDOWS_ILLEGAL_CHAR = "PATH_WINDOWS_ILLEGAL_CHAR";
     private static final String TRAILING_DOT_OR_SPACE = "PATH_TRAILING_DOT_OR_SPACE";
@@ -44,9 +45,9 @@ public final class PortabilityRule implements CheckRule {
     private static final String MACOS_METADATA = "PATH_MACOS_METADATA";
     private static final String LEGACY_NAME_ENCODING = "PATH_LEGACY_NAME_ENCODING";
     private static final List<String> RULE_ORDER = List.of(
-        LEGACY_NAME_ENCODING, CASE_COLLISION, UNICODE_COLLISION, WINDOWS_RESERVED,
-        WINDOWS_ILLEGAL_CHAR, TRAILING_DOT_OR_SPACE, TOO_LONG, TOO_DEEP, INVISIBLE_CHAR,
-        MACOS_METADATA);
+        LEGACY_NAME_ENCODING, FILE_DIRECTORY_CONFLICT, CASE_COLLISION, UNICODE_COLLISION,
+        WINDOWS_RESERVED, WINDOWS_ILLEGAL_CHAR, TRAILING_DOT_OR_SPACE, TOO_LONG, TOO_DEEP,
+        INVISIBLE_CHAR, MACOS_METADATA);
 
     private static final int MAX_FINDINGS_PER_RULE = 100;
     private static final int MAX_SEGMENT_BYTES = 200;
@@ -57,7 +58,7 @@ public final class PortabilityRule implements CheckRule {
     /** Windows 文件名中不允许出现的字符。 */
     private static final String WINDOWS_ILLEGAL = "<>:\"|?*";
     private static final Pattern WINDOWS_DEVICE_NAME = Pattern.compile(
-        "con|prn|aux|nul|com[1-9]|lpt[1-9]", Pattern.CASE_INSENSITIVE);
+        "con|prn|aux|nul|conin\\$|conout\\$|com[1-9¹²³]|lpt[1-9¹²³]", Pattern.CASE_INSENSITIVE);
     private static final String MACOS_METADATA_DIRECTORY = "__MACOSX";
 
     @Override
@@ -76,6 +77,7 @@ public final class PortabilityRule implements CheckRule {
         List<Issue> issues = new ArrayList<>();
         Set<String> taken = new LinkedHashSet<>(paths);
         issues.addAll(legacyNameEncoding(archive));
+        issues.addAll(fileDirectoryConflicts(paths, taken));
         issues.addAll(caseCollisions(paths, taken));
         issues.addAll(unicodeCollisions(paths, taken));
         issues.addAll(windowsDeviceNames(paths));
@@ -142,6 +144,7 @@ public final class PortabilityRule implements CheckRule {
         return switch (ruleId) {
             case CASE_COLLISION -> "路径仅大小写不同";
             case UNICODE_COLLISION -> "Unicode 归一化后重名";
+            case FILE_DIRECTORY_CONFLICT -> "同名文件与目录";
             case WINDOWS_RESERVED -> "Windows 保留设备名";
             case WINDOWS_ILLEGAL_CHAR -> "Windows 不允许的字符";
             case TRAILING_DOT_OR_SPACE -> "路径段以点或空格结尾";
@@ -165,6 +168,29 @@ public final class PortabilityRule implements CheckRule {
                 + "Windows 上通常正常，macOS 和部分 Linux 工具会显示乱码。",
             "重新打包时把文件名保存为 UTF-8，压缩软件里通常可以设置文件名编码。",
             null));
+    }
+
+    /** 同一路径既是文件、又被别的文件当作目录：所有系统解压到该目录时都会失败。 */
+    private static List<Issue> fileDirectoryConflicts(List<String> paths, Set<String> taken) {
+        Set<String> files = Set.copyOf(paths);
+        Set<String> conflicts = new LinkedHashSet<>();
+        for (String path : paths) {
+            for (int slash = path.indexOf('/'); slash >= 0; slash = path.indexOf('/', slash + 1)) {
+                String directory = path.substring(0, slash);
+                if (files.contains(directory)) {
+                    conflicts.add(directory);
+                }
+            }
+        }
+        List<Issue> issues = new ArrayList<>();
+        for (String file : conflicts) {
+            issues.add(new Issue(FILE_DIRECTORY_CONFLICT, Severity.ISSUE, file,
+                "同一名称既是文件又是目录，所有系统解压都会失败",
+                "包内既有文件「" + file + "」，又有把它当目录使用的路径。",
+                "把这个文件改名，再重新打包。",
+                new Fix(Fix.Kind.RENAME, reserveTarget(file, taken))));
+        }
+        return issues;
     }
 
     /** 同一路径仅大小写不同：macOS 默认不区分大小写，Windows 也不区分。 */
@@ -234,7 +260,8 @@ public final class PortabilityRule implements CheckRule {
                     "文件名使用了 Windows 保留设备名，Windows 解压会失败",
                     "路径段「" + abbreviate(segment) + "」的设备名部分是 "
                         + name.toUpperCase(Locale.ROOT) + "。",
-                    "给这个文件或文件夹改名，不要使用 CON、PRN、AUX、NUL、COM1-9、LPT1-9。",
+                    "给这个文件或文件夹改名，不要使用 CON、PRN、AUX、NUL、COM1-9、LPT1-9"
+                        + "（含 CONIN$、CONOUT$），也不要用上标数字变体。",
                     null));
                 break;
             }

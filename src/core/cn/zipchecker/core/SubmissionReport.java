@@ -22,13 +22,25 @@ public record SubmissionReport(Path archive, String archiveSha256, String manife
     public record Check(String title, Status status, String detail) { }
 
     public record Issue(String title, String path, String detail, Repair repair, String supplementPath,
-                        String expectedSha256) {
+                        String expectedSha256, String source) {
         public Issue {
             Objects.requireNonNull(title);
             Objects.requireNonNull(path);
             Objects.requireNonNull(detail);
             Objects.requireNonNull(supplementPath);
             Objects.requireNonNull(expectedSha256);
+            Objects.requireNonNull(source);
+        }
+
+        /** 材料核对产生的问题：修复需要逐项确认。 */
+        public Issue(String title, String path, String detail, Repair repair, String supplementPath,
+                     String expectedSha256) {
+            this(title, path, detail, repair, supplementPath, expectedSha256, "");
+        }
+
+        /** 插件检查给出、可以一键应用的修改。 */
+        public boolean autoFixable() {
+            return repair != null && !source.isEmpty();
         }
     }
 

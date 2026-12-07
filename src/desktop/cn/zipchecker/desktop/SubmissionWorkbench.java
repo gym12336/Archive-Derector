@@ -5,6 +5,7 @@ import cn.zipchecker.core.SubmissionInspector;
 import cn.zipchecker.core.SubmissionRepair;
 import cn.zipchecker.core.SubmissionReport;
 import cn.zipchecker.core.SubmissionReport.Issue;
+import cn.zipchecker.core.SubmissionReport.Repair;
 import cn.zipchecker.desktop.WorkbenchStyle.ButtonKind;
 import cn.zipchecker.desktop.WorkbenchStyle.Symbol;
 import java.awt.BorderLayout;
@@ -37,6 +38,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
@@ -94,7 +96,8 @@ final class SubmissionWorkbench extends JFrame {
     private final JButton clearEmbedded = WorkbenchStyle.button("恢复自动查找", ButtonKind.QUIET, this::resetEmbedded);
     private final JButton check = WorkbenchStyle.button("开始检查", ButtonKind.PRIMARY, this::checkArchive);
     private final JButton folder = WorkbenchStyle.button("打开保存位置", ButtonKind.QUIET, this::openSavedFolder);
-    private final SubmissionResults results = new SubmissionResults(this::applyRepair, this::supplyFile);
+    private final SubmissionResults results = new SubmissionResults(
+            this::applyRepair, this::supplyFile, this::repairAll);
 
     private Path archive;
     private Path external;
@@ -614,23 +617,85 @@ final class SubmissionWorkbench extends JFrame {
             return;
         }
         run("正在生成修复版 ZIP…", () -> SubmissionRepair.export(snapshot, issue, replacement, destination),
-                output -> {
-                    lastSaved = output;
-                    setLocatedText(savedLabel, "已另存为 " + output.getFileName());
-                    savedLabel.setToolTipText(output.toString());
-                    savedLabel.setVisible(true);
-                    archive = output;
-                    ManifestInput next = input;
-                    if (input.kind() == ManifestInput.Kind.EMBEDDED) {
-                        embedded = snapshot.manifestSource();
-                        if (replacement == null && issue.repair() != null) {
-                            embedded = issue.repair().moves().getOrDefault(embedded, embedded);
-                        }
-                        next = ManifestInput.embedded(embedded);
+                output -> finished(output, snapshot, input, replacement == null ? issue.repair() : null));
+    }
+
+    private void repairAll() {
+        SubmissionReport snapshot = current;
+        if (snapshot == null || busy) {
+            return;
+        }
+        SubmissionReport.Repair merged;
+        try {
+            merged = SubmissionRepair.mergedRepair(snapshot);
+        } catch (IOException error) {
+            message(error.getMessage(), true);
+            return;
+        }
+        if (!confirmAll(merged)) {
+            return;
+        }
+        Path destination = chooseDestination();
+        if (destination == null) {
+            return;
+        }
+        ManifestInput input = inspectedInput;
+        run("正在生成修复版 ZIP…", () -> SubmissionRepair.exportAll(snapshot, destination),
+                output -> finished(output, snapshot, input, merged));
+    }
+
+    private void finished(Path output, SubmissionReport snapshot, ManifestInput input,
+                          SubmissionReport.Repair repair) {
+        lastSaved = output;
+        setLocatedText(savedLabel, "已另存为 " + output.getFileName());
+        savedLabel.setToolTipText(output.toString());
+        savedLabel.setVisible(true);
+        archive = output;
+        ManifestInput next = input;
+        if (input != null && input.kind() == ManifestInput.Kind.EMBEDDED) {
+            embedded = snapshot.manifestSource();
+            if (repair != null) {
+                for (Map.Entry<String, String> move : repair.moves().entrySet()) {
+                    if (embedded.equals(move.getKey())) {
+                        embedded = move.getValue();
+                        break;
                     }
-                    updateArchiveLabels();
-                    inspect(output, next);
-                });
+                }
+            }
+            next = ManifestInput.embedded(embedded);
+        }
+        updateArchiveLabels();
+        inspect(output, next);
+    }
+
+    private boolean confirmAll(SubmissionReport.Repair merged) {
+        StringBuilder preview = new StringBuilder();
+        merged.moves().entrySet().stream().limit(8)
+                .forEach(move -> preview.append(move.getKey()).append(" → ").append(move.getValue()).append('\n'));
+        if (merged.moves().size() > 8) {
+            preview.append("… 共改名 ").append(merged.moves().size()).append(" 项\n");
+        }
+        merged.removals().stream().limit(8)
+                .forEach(path -> preview.append("移出 ").append(path).append('\n'));
+        if (merged.removals().size() > 8) {
+            preview.append("… 共移出 ").append(merged.removals().size()).append(" 项\n");
+        }
+        JPanel content = Appearance.column();
+        content.add(WorkbenchStyle.label("一键修复可自动处理的问题", 16, true, WorkbenchStyle.INK));
+        content.add(Box.createVerticalStrut(8));
+        JTextArea text = WorkbenchStyle.text(preview.toString().strip(), 13, WorkbenchStyle.INK);
+        text.setColumns(44);
+        JPanel box = WorkbenchStyle.panel(WorkbenchStyle.SUBTLE, WorkbenchStyle.BORDER, 10);
+        box.setAlignmentX(Component.LEFT_ALIGNMENT);
+        box.setLayout(new BorderLayout());
+        box.setBorder(BorderFactory.createEmptyBorder(10, 11, 10, 11));
+        box.add(text);
+        content.add(box);
+        content.add(Box.createVerticalStrut(9));
+        content.add(WorkbenchStyle.label("修复结果将另存为新的 ZIP，并自动复查。", 12, false, WorkbenchStyle.MUTED));
+        String[] buttons = {"确认并选择保存位置", "取消"};
+        return JOptionPane.showOptionDialog(this, content, "确认一键修复",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, buttons, buttons[0]) == 0;
     }
 
     private boolean confirm(Issue issue, Path replacement) {

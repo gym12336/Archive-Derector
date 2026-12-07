@@ -49,6 +49,8 @@ final class SubmissionResults extends JPanel {
 
     private final Consumer<Issue> applyRepair;
     private final Consumer<Issue> supplyFile;
+    private final Runnable repairAll;
+    private final JButton fixAll = WorkbenchStyle.button("一键修复", ButtonKind.PRIMARY, this::repairAllSelected);
     private final JPanel checks = new JPanel(new GridLayout(1, 0, 8, 0));
     private final CardLayout cards = new CardLayout();
     private final JPanel content = new JPanel(cards);
@@ -69,10 +71,11 @@ final class SubmissionResults extends JPanel {
     private SubmissionReport current;
     private boolean editable;
 
-    SubmissionResults(Consumer<Issue> applyRepair, Consumer<Issue> supplyFile) {
+    SubmissionResults(Consumer<Issue> applyRepair, Consumer<Issue> supplyFile, Runnable repairAll) {
         super(new BorderLayout());
         this.applyRepair = applyRepair;
         this.supplyFile = supplyFile;
+        this.repairAll = repairAll;
         setOpaque(false);
         setMinimumSize(new Dimension(340, 200));
 
@@ -100,7 +103,14 @@ final class SubmissionResults extends JPanel {
         heading.add(WorkbenchStyle.label("检查结果", 22, true, WorkbenchStyle.INK), BorderLayout.WEST);
         copy.setIcon(WorkbenchStyle.icon(Symbol.COPY, 15, WorkbenchStyle.ACCENT_DARK));
         copy.setIconTextGap(6);
-        heading.add(copy, BorderLayout.EAST);
+        fixAll.setIcon(WorkbenchStyle.icon(Symbol.SCAN, 15, Color.WHITE));
+        fixAll.setIconTextGap(6);
+        fixAll.setVisible(false);
+        JPanel actions = Appearance.transparent();
+        actions.setLayout(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        actions.add(fixAll);
+        actions.add(copy);
+        heading.add(actions, BorderLayout.EAST);
         heading.add(subtitle, BorderLayout.SOUTH);
         return heading;
     }
@@ -214,6 +224,7 @@ final class SubmissionResults extends JPanel {
         subtitle.setText("");
         subtitle.setToolTipText(null);
         copy.setVisible(false);
+        fixAll.setVisible(false);
         revalidate();
         repaint();
     }
@@ -230,6 +241,11 @@ final class SubmissionResults extends JPanel {
         checks.setVisible(!report.checks().isEmpty());
         model.clear();
         model.addAll(report.issues());
+        long fixable = report.issues().stream().filter(Issue::autoFixable).count();
+        fixAll.setText("一键修复（" + fixable + "）");
+        fixAll.setToolTipText("只应用插件检查给出的自动修改；材料类问题请逐项预览。");
+        fixAll.setVisible(fixable > 0);
+        fixAll.setEnabled(editable && fixable > 0);
         String source = report.manifestSource();
         String caption = (model.isEmpty() ? "没有待处理问题" : model.size() + " 项待处理")
                 + (source.isBlank() ? "" : "   ·   清单  " + source);
@@ -266,7 +282,16 @@ final class SubmissionResults extends JPanel {
 
     void enableEditing(boolean enabled) {
         editable = enabled;
+        long fixable = current == null ? 0
+                : current.issues().stream().filter(Issue::autoFixable).count();
+        fixAll.setEnabled(enabled && fixable > 0);
         updateDetails();
+    }
+
+    private void repairAllSelected() {
+        if (editable && current != null) {
+            repairAll.run();
+        }
     }
 
     private void addCheck(Check check) {

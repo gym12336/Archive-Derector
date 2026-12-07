@@ -110,7 +110,7 @@ public final class SubmissionInspector {
                 }
                 checks.add(pluginCheck(result));
                 for (Finding finding : result.findings()) {
-                    issues.add(pluginIssue(finding, prefix, entries));
+                    issues.add(pluginIssue(finding, prefix, entries, result.id()));
                 }
             }
         } catch (IOException unreadable) {
@@ -133,7 +133,7 @@ public final class SubmissionInspector {
         return new Check(result.title(), status, detail);
     }
 
-    private static Issue pluginIssue(Finding finding, String prefix, Set<String> entries) {
+    private static Issue pluginIssue(Finding finding, String prefix, Set<String> entries, String source) {
         String path = finding.path();
         String fullPath = join(prefix, path);
         boolean mapped = path.isEmpty() || entries.contains(fullPath);
@@ -148,7 +148,7 @@ public final class SubmissionInspector {
             detail.append(finding.suggestion());
         }
         return new Issue(finding.message(), fullPath, detail.toString(),
-                pluginRepair(finding.fix(), fullPath, prefix, mapped, entries), "", "");
+                pluginRepair(finding.fix(), fullPath, prefix, mapped, entries), "", "", source);
     }
 
     private static SubmissionReport.Repair pluginRepair(Finding.Fix fix, String fullPath, String prefix,

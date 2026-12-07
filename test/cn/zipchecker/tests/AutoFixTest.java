@@ -55,7 +55,8 @@ public final class AutoFixTest {
                 List<String> names = output.stream().map(ZipEntry::getName).toList();
                 require(names.contains(WRAPPER + "project/docs/说明 (2).md"),
                     "the renamed twin is missing: " + names);
-                require(names.contains(WRAPPER + "project/docs/说明.md"), "the keeper is missing: " + names);
+                require(names.contains(WRAPPER + "project/docs/说明.md"),
+                    "the keeper must not be removed: " + names);
                 require(names.contains(WRAPPER + "project/docs/终稿"), "the trimmed name is missing: " + names);
                 require(!names.contains(WRAPPER + "project/docs/终稿."), "the old trailing name remains: " + names);
                 require(!names.contains(WRAPPER + "project/docs/._README.md"),

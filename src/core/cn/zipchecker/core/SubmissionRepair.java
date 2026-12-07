@@ -84,18 +84,18 @@ public final class SubmissionRepair {
     }
 
     /**
-     * 合并报告里所有带 repair 的问题，返回一次性执行的修改计划。
-     * 同一个文件出现互相矛盾的改动时直接拒绝，交回逐项预览。
+     * 合并报告里插件给出的自动修改，返回一次性执行的修改计划。
+     * 材料核对产生的改动需要逐项确认，不在这里合并。
      */
     public static SubmissionReport.Repair mergedRepair(SubmissionReport report) throws IOException {
         Map<String, String> moves = new LinkedHashMap<>();
         Set<String> removals = new LinkedHashSet<>();
         boolean fixable = false;
         for (SubmissionReport.Issue issue : report.issues()) {
-            SubmissionReport.Repair repair = issue.repair();
-            if (repair == null) {
+            if (!issue.autoFixable()) {
                 continue;
             }
+            SubmissionReport.Repair repair = issue.repair();
             fixable = true;
             removals.addAll(repair.removals());
             for (Map.Entry<String, String> move : repair.moves().entrySet()) {

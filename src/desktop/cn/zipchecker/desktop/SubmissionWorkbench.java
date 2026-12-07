@@ -1,6 +1,9 @@
 package cn.zipchecker.desktop;
 
+import cn.zipchecker.api.Options;
+import cn.zipchecker.core.InspectionEngine;
 import cn.zipchecker.core.ManifestInput;
+import cn.zipchecker.core.PluginChecks;
 import cn.zipchecker.core.SubmissionInspector;
 import cn.zipchecker.core.SubmissionRepair;
 import cn.zipchecker.core.SubmissionReport;
@@ -103,9 +106,11 @@ final class SubmissionWorkbench extends JFrame {
     private ManifestInput inspectedInput;
     private SubmissionReport current;
     private boolean busy;
+    private final Path pluginDirectory;
 
-    SubmissionWorkbench() {
+    SubmissionWorkbench(Path pluginDirectory) {
         super("提交包体检器");
+        this.pluginDirectory = pluginDirectory;
         BufferedImage windowMark = createWindowMark();
         setIconImage(windowMark);
         launcher.setIconImage(windowMark);
@@ -572,7 +577,8 @@ final class SubmissionWorkbench extends JFrame {
         current = null;
         inspectedInput = null;
         results.reset("正在检查压缩包和材料清单…");
-        run("正在检查…", () -> SubmissionInspector.inspect(selected, input), report -> {
+        run("正在检查…", () -> PluginChecks.merge(SubmissionInspector.inspect(selected, input),
+                InspectionEngine.inspect(selected, pluginDirectory, Options.defaults()).results()), report -> {
             current = report;
             inspectedInput = input;
             results.show(report);

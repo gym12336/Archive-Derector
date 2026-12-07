@@ -1,4 +1,4 @@
-# Archive-Derector（提交包体检器）
+# Archive-Detector（提交包体检器）
 
 面向准备提交课程项目的 Windows 用户。把待交 ZIP 拖到悬浮窗，再用材料清单核对目录和文件。报告中的修复操作可预览、可确认，导出的 ZIP 会自动复查。
 
@@ -18,7 +18,7 @@
 
 - 任务书、项目方案和两份 Word 方案见 [课程资料](docs/课程资料)。
 - 仓库自带 [03_体检器演示.zip](examples/03_体检器演示.zip)，可复现目录多套一层、文件错名、缺件和多余文件。
-- Windows x64 可运行包见 [GitHub Releases](https://github.com/gym12336/Archive-Derector/releases)。
+- Windows x64 可运行包见 [GitHub Releases](https://github.com/gym12336/Archive-Detector/releases)。
 
 ## 怎么写材料清单
 

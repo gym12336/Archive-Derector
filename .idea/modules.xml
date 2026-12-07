@@ -2,8 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/Archive-Derector.iml" filepath="$PROJECT_DIR$/Archive-Derector.iml" />
-      <module fileurl="file://$PROJECT_DIR$/src/Archive-Derector2.iml" filepath="$PROJECT_DIR$/src/Archive-Derector2.iml" />
+      <module fileurl="file://$PROJECT_DIR$/Archive-Detector.iml" filepath="$PROJECT_DIR$/Archive-Detector.iml" />
+      <module fileurl="file://$PROJECT_DIR$/src/Archive-Detector2.iml" filepath="$PROJECT_DIR$/src/Archive-Detector2.iml" />
       <module fileurl="file://$PROJECT_DIR$/src/plugins/plugins.iml" filepath="$PROJECT_DIR$/src/plugins/plugins.iml" />
     </modules>
   </component>

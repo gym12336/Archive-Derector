@@ -16,7 +16,7 @@ public final class Main {
                 openClassic(args);
                 return;
             }
-            SubmissionWorkbench window = new SubmissionWorkbench();
+            SubmissionWorkbench window = new SubmissionWorkbench(pluginDirectory());
             if (args.length == 1) {
                 try {
                     window.openArchive(Path.of(args[0]));

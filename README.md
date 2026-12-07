@@ -46,10 +46,12 @@ project/docs/DESIGN.docx
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target Test
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target Run
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target Run -Classic -Zip .\examples\03_体检器演示.zip
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Target Package
 ```
 
-`Test` 编译源码并执行集成测试。`Package` 还会在同级 `../release/` 生成 Windows 应用 ZIP。构建使用 JDK 自带工具，编译打开静态检查警告。
+`Test` 编译源码并执行集成测试。`Run` 编译后直接从源码启动窗口，可用 `-Zip` 传入待检包、用 `-Classic` 打开会自动检查的原课程界面，不需要打包；关闭窗口后临时编译目录会自动清理。`Package` 还会在同级 `../release/` 生成 Windows 应用 ZIP。构建使用 JDK 自带工具，编译打开静态检查警告。
 
 README 链接插件、发行文件核对插件和跨平台解压兼容插件保留在原课程检查入口。可从发行目录执行 `.\ZipChecker.exe --classic`，使用 `examples/example-issues.zip` 和 `examples/example-fixed.zip` 验证插件。三个插件均可分别构建，只依赖 `src/api` 的公开接口。
 

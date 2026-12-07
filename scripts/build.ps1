@@ -1,8 +1,10 @@
 param(
-    [ValidateSet('Test', 'Package', 'ReadmePlugin', 'ReleasePlugin', 'PortabilityPlugin')]
+    [ValidateSet('Test', 'Package', 'Run', 'ReadmePlugin', 'ReleasePlugin', 'PortabilityPlugin')]
     [string]$Target = 'Test',
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '0.2.2'
+    [string]$Version = '0.2.2',
+    [string]$Zip = '',
+    [switch]$Classic
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +76,19 @@ try {
     Build-Plugin 'release' $pluginDir
     Build-Plugin 'portability' $pluginDir
     $desktopClassPath = @($api, $core, $desktop) -join [IO.Path]::PathSeparator
+    if ($Target -eq 'Run') {
+        # Start the window straight from the compiled sources; no packaging step.
+        $arguments = @("-Dzipchecker.plugins=$pluginDir", '-cp', $desktopClassPath,
+            'cn.zipchecker.desktop.Main')
+        if ($Classic) {
+            $arguments += '--classic'
+        }
+        if ($Zip) {
+            $arguments += $Zip
+        }
+        Invoke-Jdk 'java' $arguments
+        return
+    }
     Compile-Sources 'test' $tests $desktopClassPath
     $faultClasses = Join-Path $work 'fault-classes'
     Compile-Sources 'test-plugin' $faultClasses $api

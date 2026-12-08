@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
  * <p>内部先构造结构化的 {@link Issue}，最后再映射成公开的 {@link Finding}。每条问题按把握程度附带
  * {@link Fix}（改名或移除），供后续的自动修正流程使用。
  */
+//常量区
 public final class PortabilityRule implements CheckRule {
     private static final String ID = "portability";
     private static final String TITLE = "跨平台解压兼容";
@@ -71,11 +72,16 @@ public final class PortabilityRule implements CheckRule {
         return TITLE;
     }
 
+    //主流程，取排序后的路径 → 逐个检测器收集 Issue → 算总状态 → 转成 Finding 返回
     @Override
     public RuleResult check(ArchiveView archive, Options options) {
         List<String> paths = archive.files().stream().sorted().toList();
         List<Issue> issues = new ArrayList<>();
-        Set<String> taken = new LinkedHashSet<>(paths);
+        Set<String> taken = new LinkedHashSet<>();
+        for (String path : paths) {
+            taken.add(path);
+            taken.add(occupiedKey(path));
+        }
         issues.addAll(legacyNameEncoding(archive));
         issues.addAll(fileDirectoryConflicts(paths, taken));
         issues.addAll(caseCollisions(paths, taken));
@@ -89,7 +95,7 @@ public final class PortabilityRule implements CheckRule {
         issues.addAll(macosMetadata(paths));
         return new RuleResult(ID, TITLE, status(issues), findings(issues));
     }
-
+    //把多条 Issue 聚合成一个总状态
     private static RuleResult.Status status(List<Issue> issues) {
         RuleResult.Status status = RuleResult.Status.PASS;
         for (Issue issue : issues) {
@@ -100,7 +106,7 @@ public final class PortabilityRule implements CheckRule {
         }
         return status;
     }
-
+    //排序、每类截到 100 条、把内部 Issue 转成公开 Finding。
     private static List<Finding> findings(List<Issue> issues) {
         if (issues.isEmpty()) {
             return List.of(new Finding("未发现跨平台解压风险", "", 0,
@@ -470,23 +476,38 @@ public final class PortabilityRule implements CheckRule {
         return group.get(0);
     }
 
-    /** 选一个不重复的目标名：先试原名，被占用时在扩展名前追加 (2)、(3)… */
+    /**
+     * 选一个不重复的目标名：先试原名，被占用时在扩展名前追加 (2)、(3)…
+     * “被占用”同时看原字符串和 NFC+小写后的等价形式，避免新名字在 macOS/Windows 上又撞车。
+     */
     private static String reserveTarget(String base, Set<String> taken) {
-        if (taken.add(base)) {
-            return base;
+        String candidate = base;
+        for (int index = 2; !isFree(candidate, taken); index++) {
+            candidate = numbered(base, index);
         }
+        taken.add(candidate);
+        taken.add(occupiedKey(candidate));
+        return candidate;
+    }
+
+    private static boolean isFree(String path, Set<String> taken) {
+        return !taken.contains(path) && !taken.contains(occupiedKey(path));
+    }
+
+    /** 在扩展名前插入序号：docs/说明.MD → docs/说明 (2).md */
+    private static String numbered(String base, int index) {
         int slash = base.lastIndexOf('/');
         String directory = slash < 0 ? "" : base.substring(0, slash + 1);
         String name = slash < 0 ? base : base.substring(slash + 1);
         int dot = name.lastIndexOf('.');
         String stem = dot <= 0 ? name : name.substring(0, dot);
         String extension = dot <= 0 ? "" : name.substring(dot);
-        for (int index = 2; ; index++) {
-            String candidate = directory + stem + " (" + index + ")" + extension;
-            if (taken.add(candidate)) {
-                return candidate;
-            }
-        }
+        return directory + stem + " (" + index + ")" + extension;
+    }
+
+    /** 文件系统在 macOS/Windows 上折叠大小写，Unicode 归一化也可能等价；用这个键比较。 */
+    private static String occupiedKey(String path) {
+        return Normalizer.normalize(path, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 
     private static String abbreviate(String text) {

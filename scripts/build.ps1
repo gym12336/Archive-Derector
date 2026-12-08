@@ -100,6 +100,7 @@ try {
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.FindingTest')
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.IntegrationTest', $pluginDir, $fixtures)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PortabilityTest', $pluginDir)
+    Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.PortabilityRulesTest', $pluginDir)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.AutoFixTest', $pluginDir)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SecretRuleTest', $pluginDir, $fixtures)
     Invoke-Jdk 'java' @('-cp', $testClassPath, 'cn.zipchecker.tests.SubmissionWorkflowTest', $fixtures)
